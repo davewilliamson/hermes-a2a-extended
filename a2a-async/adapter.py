@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 import uuid
@@ -61,7 +62,7 @@ class Adapter(BasePlatformAdapter):
     def authorization_is_upstream(self):
         return True
 
-    deadline_s = 120
+    deadline_s = 1800
     queue_limit = 16
     concurrency = 4
     retain = 64
@@ -90,6 +91,13 @@ class Adapter(BasePlatformAdapter):
             if not callable(getattr(self, "_event_session_key", None)):
                 raise Refusal("Hermes session-key boundary unavailable")
             config = self.config.extra
+            deadline = config.get("deadline_s", 1800)
+            if type(deadline) not in (int, str):
+                raise ValueError("deadline_s must be a positive integer")
+            deadline = int(deadline)
+            if not 0 < deadline <= sys.float_info.max:
+                raise ValueError("deadline_s is out of range")
+            self.deadline_s = deadline
             server = Server((config.get("host", "127.0.0.1"), config.get("port", 9443)), self, config)
             self.receipts = new_receipts(self.home / "a2a-async-receipts.sqlite3")
         except Refusal as exc:
@@ -98,7 +106,7 @@ class Adapter(BasePlatformAdapter):
         except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
             if server is not None:
                 server.server_close()
-            LOG.warning("A2A async startup refused: invalid TLS, peer configuration or receipt journal")
+            LOG.warning("A2A async startup refused: invalid listener, deadline, TLS, peer configuration or receipt journal")
             return False
         self.rows.clear()
         self.keys.clear()
@@ -172,14 +180,25 @@ class Adapter(BasePlatformAdapter):
         if row is None or row["principal"] != principal:
             return {"state": "unknown"}
         if method == "tasks/cancel":
-            if row["state"] in TERMINAL:
+            if row["state"] in TERMINAL or row.get("cancel_requested"):
                 raise Refusal("not-cancelable")
             if row["state"] == "SUBMITTED":
                 self.finish(row, "CANCELED", reason="canceled before dispatch")
                 self.pump()
             else:
-                row["state"] = "CANCEL_REQUESTED"
-            return {"cancel": "observation_only"}
+                row["cancel_requested"] = True
+                row["timer"].cancel()
+                session_key = row.get("session_key")
+                if session_key is not None:
+                    await self.cancel_session_processing(session_key)
+                task = row.get("asyncio_task")
+                if task is not None and not task.done():
+                    task.cancel()
+                self.finish(row, "CANCELED", reason="canceled by sender")
+                if session_key is None:
+                    # A dispatch canceled before its first step cannot release itself.
+                    self.release(row)
+            return {"cancel": "acknowledged"}
         if method == "tasks/subscribe" and row["state"] not in TERMINAL:
             raise Refusal("task is not terminal; poll tasks/get")
         return self.view(row, params.get("includeArtifacts", method == "tasks/subscribe") is True)
@@ -246,7 +265,7 @@ class Adapter(BasePlatformAdapter):
 
     def view(self, row, artifacts):
         state = row["state"]
-        wire_state = {"TIMED_OUT": "FAILED", "CANCEL_REQUESTED": "WORKING"}.get(state, state)
+        wire_state = "FAILED" if state == "TIMED_OUT" else state
         result = {**self.ack(row), **{k: row[k] for k in ("state", "working_at", "completed_at")},
                   "id": row["task_id"], "contextId": row["context_id"],
                   "status": {"state": f"TASK_STATE_{wire_state}",
@@ -270,7 +289,7 @@ class Adapter(BasePlatformAdapter):
                 self.active.add(row["task_id"])
                 row["state"] = "WORKING"
                 row["working_at"] = now()
-                self.loop.create_task(self.dispatch(row))
+                row["asyncio_task"] = self.loop.create_task(self.dispatch(row))
 
     async def dispatch(self, row):
         event = row.get("event")
@@ -295,7 +314,10 @@ class Adapter(BasePlatformAdapter):
                     return
                 self.finish(row, "FAILED", reason="gateway admission refused")
         except asyncio.CancelledError:
-            self.finish(row, "FAILED", reason="dispatch interrupted")
+            if row.get("cancel_requested"):
+                self.finish(row, "CANCELED", reason="canceled by sender")
+            else:
+                self.finish(row, "FAILED", reason="dispatch interrupted")
             self.release(row)
             raise
         except Exception:
@@ -342,7 +364,8 @@ class Adapter(BasePlatformAdapter):
         if (metadata or {}).get("notify") and not (metadata or {}).get("is_approval_prompt"):
             # The chat id is a fresh server-issued correlation key for exactly one task.
             for row in self.rows.values():
-                if row["context_id"] == chat_id and row["task_id"] in self.active:
+                if (row["context_id"] == chat_id and row["task_id"] in self.active
+                        and not row.get("cancel_requested")):
                     self.finish(row, "COMPLETED", content, reason=None if content else "empty reply")
                     break
         return SendResult(success=True)
@@ -353,7 +376,9 @@ class Adapter(BasePlatformAdapter):
         if row is None:
             return
         streamed = getattr(event, "_streamed_final_response", "")
-        if outcome == ProcessingOutcome.SUCCESS:
+        if row.get("cancel_requested"):
+            self.finish(row, "CANCELED", reason="canceled by sender")
+        elif outcome == ProcessingOutcome.SUCCESS:
             text = streamed if isinstance(streamed, str) else ""
             self.finish(row, "COMPLETED", text, reason=None if text else "empty reply")
         elif outcome == ProcessingOutcome.CANCELLED:

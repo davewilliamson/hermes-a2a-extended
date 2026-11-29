@@ -67,7 +67,7 @@ strips the token from any text that might be surfaced to the model or logs.
 
 | File | Role |
 |------|------|
-| `__init__.py` | registers `a2a_extended_dispatch` / `a2a_extended_status`; loads `outbound` config |
+| `__init__.py` | registers async dispatch, status, and cancel tools; loads `outbound` config |
 | `adapter.py` | platform life-cycle: `connect()` → `gate()` → `load_config_readonly()` → start server |
 | `wire.py` | the mTLS `HTTPServer`: JSON-RPC `tasks/send|get|list|cancel|subscribe` + peer auth + drain |
 | `journal.py` | SQLite receipt/idempotency journal |
@@ -104,7 +104,7 @@ The `(principal, messageId)` pair is the idempotency key.
 
 ### Bounds (`wire.py` / `adapter.py`)
 
-64 KiB request body, 2 s socket idle, 16 HTTP workers, 16 queued / 4 active tasks, 120 s deadline
+64 KiB request body, 2 s socket idle, 16 HTTP workers, 16 queued / 4 active tasks, configurable 1800 s deadline
 from receipt, 64 retained terminal records, 2048 max returned chars.
 
 ### Approval hook

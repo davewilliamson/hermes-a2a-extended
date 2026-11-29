@@ -30,7 +30,7 @@ adapter = importlib.import_module("a2a-async.adapter")
 wire = importlib.import_module("a2a-async.wire")
 
 
-def config(tmp_path, second_peer=False):
+def config(tmp_path, second_peer=False, *, deadline_s=None):
     script = Path(__file__).resolve().parents[1] / "scripts" / "gen_certs.py"
     root = tmp_path / "secrets"
     command = [sys.executable, str(script), "--output", str(root)]
@@ -41,6 +41,8 @@ def config(tmp_path, second_peer=False):
     extra = {"port": 0, "ca": ca, "cert": str(root / "server.crt"), "key": str(root / "server.key"),
              "peers": {"fixture": {"token_file": credential, "sha256": hashlib.sha256(
                  ssl.PEM_cert_to_DER_cert((root / "client.crt").read_text())).hexdigest()}}}
+    if deadline_s is not None:
+        extra["deadline_s"] = deadline_s
     if second_peer:
         credential2 = root / "peer2.env"
         credential2.write_text(secrets.token_urlsafe(32))
@@ -50,12 +52,12 @@ def config(tmp_path, second_peer=False):
 
 
 @asynccontextmanager
-async def running(tmp_path, monkeypatch, handler=None, extra_attrs=None, second_peer=False):
+async def running(tmp_path, monkeypatch, handler=None, extra_attrs=None, second_peer=False, *, deadline_s=None):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.delenv("HERMES_YOLO_MODE", raising=False)
     policy = {"approvals": {"mode": "manual"}, "security": {"approval": {"transport": "builtin"}}}
     monkeypatch.setattr(adapter, "load_config_readonly", lambda: policy)
-    extra, client = config(tmp_path, second_peer)
+    extra, client = config(tmp_path, second_peer, deadline_s=deadline_s)
     manager = PluginManager()
     manager._discovered = True
     monkeypatch.setattr("hermes_cli.plugins.get_plugin_manager", lambda: manager)
@@ -82,7 +84,9 @@ async def running(tmp_path, monkeypatch, handler=None, extra_attrs=None, second_
     instance.set_message_handler(message)
     assert await instance.connect()
     client["url"] = f"https://127.0.0.1:{instance.server.server_port}"
-    monkeypatch.setattr(plugin, "outbound", lambda: {"fixture": client})
+    extra["outbound"] = {"fixture": client}
+    policy["platforms"] = {"a2a-async": {"extra": extra}}
+    monkeypatch.setattr(plugin, "load_config_readonly", lambda: policy)
 
     async def rpc(method, **params):
         return await asyncio.to_thread(wire.rpc, client, method, params)

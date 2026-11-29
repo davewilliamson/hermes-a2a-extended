@@ -7,4 +7,5 @@ provides_hooks:
 provides_tools:
   - a2a_extended_dispatch
   - a2a_extended_status
+  - a2a_extended_cancel
 description: Mutually authenticated asynchronous A2A task admission and status.

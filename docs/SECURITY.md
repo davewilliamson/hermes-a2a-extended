@@ -50,7 +50,8 @@ content.
 
 ## What is *not* guaranteed
 
-- A timeout/cancel is an observation deadline, not a kill switch: a running side effect may still
-  finish.
+- Cancel is a kill switch for the Hermes turn: queued work becomes `CANCELED` immediately;
+  running work has its session turn canceled. This does not undo side effects already initiated.
+- Timeout is observation only: running work may still finish after `TIMED_OUT`.
 - The approval hook is defense-in-depth, not a replacement for the trusted-peer boundary.
 - Disconnects do not cancel admitted work.

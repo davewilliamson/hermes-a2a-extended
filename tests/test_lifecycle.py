@@ -7,14 +7,14 @@ from gateway.platforms.event import MessageEvent
 
 def test_queue_cancel_and_deadline_race(tmp_path, monkeypatch):
     async def test():
-        async with running(tmp_path, monkeypatch, extra_attrs={"concurrency": 1, "deadline_s": .5}) as (
+        async with running(tmp_path, monkeypatch, extra_attrs={"concurrency": 1}, deadline_s=1) as (
                 instance, rpc, seen, ready, hold, *_):
             first = await rpc("tasks/send", messageId="one", message="first")
             await ready.wait()
             second = await rpc("tasks/send", messageId="two", message="queued")
             assert (await rpc("tasks/get", id=second["task_id"]))["state"] == "SUBMITTED"
             await instance.send(first["context_id"], "interim")
-            assert (await rpc("tasks/cancel", id=second["task_id"])) == {"cancel": "observation_only"}
+            assert (await rpc("tasks/cancel", id=second["task_id"])) == {"cancel": "acknowledged"}
             assert (await terminal(rpc, second))["state"] == "CANCELED"
             assert (await terminal(rpc, first))["state"] == "TIMED_OUT"
             hold.set()
