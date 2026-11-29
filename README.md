@@ -8,7 +8,7 @@ origin-trust security model:
 | Plugin | Kind | What it provides |
 |--------|------|------------------|
 | [`a2a-extended/`](a2a-extended/) | general | `a2a_extended_send` — a **streaming, liveness-aware A2A client** with a bounded early return |
-| [`a2a-async/`](a2a-async/) | platform + client | an **mTLS JSON-RPC listener** plus `a2a_extended_dispatch` / `a2a_extended_status` for admitting and polling async tasks |
+| [`a2a-async/`](a2a-async/) | platform + client | an **mTLS JSON-RPC listener** plus `a2a_extended_dispatch` / `a2a_extended_status` / `a2a_extended_cancel` for admitting, polling, and canceling async tasks |
 
 They are intentionally independent: `a2a-extended` works with any standard A2A peer today;
 `a2a-async` is a hardened trusted-peer transport for a fleet where callers submit work,
@@ -49,7 +49,8 @@ reply window regardless of worker progress. So:
 - `a2a_extended_send` detects **transport death** and bounds **total wall-clock**; it cannot prove
   the remote worker started or completed.
 - `a2a-async`'s timeout is an **observation deadline**, not a guarantee that a running side effect
-  stopped. A running action may still finish after cancellation or disconnect.
+  stopped. Disconnects do not cancel admitted work. Explicit cancellation prevents queued
+  dispatch or cancels the running Hermes turn; it does not undo side effects already initiated.
 
 ---
 
@@ -64,7 +65,7 @@ reply window regardless of worker progress. So:
 │   └── policy.py           #   origin-trust + TLS/redirect rules + credential seam
 ├── a2a-async/              # v2: mTLS JSON-RPC platform + async client tools
 │   ├── plugin.yaml         #   kind=platform, hook=pre_approval_request
-│   ├── __init__.py         #   registers a2a_extended_dispatch / a2a_extended_status
+│   ├── __init__.py         #   registers async dispatch, status, and cancel tools
 │   ├── adapter.py          #   platform life-cycle, gate(), config loading
 │   ├── wire.py             #   mTLS JSON-RPC server (tasks/send|get|list|cancel|subscribe)
 │   ├── journal.py          #   receipt / idempotency journal (SQLite)

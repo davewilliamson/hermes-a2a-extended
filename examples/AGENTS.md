@@ -33,7 +33,8 @@ mutually-authenticated A2A transport and dispatch follow-up work to named peers.
   `a2a_extended_send` for a classic streaming peer in `a2a_agents`).
 - Reuse the same `message_id` to recover a lost acknowledgement; use a fresh explicit `message_id`
   to intentionally repeat identical text.
-- A timeout or cancel is an observation deadline, not a guarantee that the remote side stopped.
+- Use `a2a_extended_cancel` to prevent queued dispatch or cancel the running Hermes turn.
+  Cancellation does not undo side effects already initiated. Timeout only stops observation.
 
 ## Hygiene
 

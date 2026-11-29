@@ -80,36 +80,61 @@ def dispatch(args, **kwargs):
         return json.dumps(dict(outcome="transport_error", submission_id=sid))
 
 
-def status(args, **kwargs):
+SELECTORS = {"submission_id": "sid", "task_id": "task", "context_id": "context"}
+
+
+def resolve_submission(db, args):
+    selectors = [(column, require_id(args[key])) for key, column in SELECTORS.items() if key in args]
+    if len(selectors) != 1:
+        raise Refusal("provide exactly one selector")
+    column, value = selectors[0]
+    rows = db.execute(f"SELECT sid,peer,mid,task FROM submission WHERE {column}=? LIMIT 2", (value,)).fetchall()
+    if len(rows) == 1:
+        sid, peer, mid, task = rows[0]
+        config = outbound().get(peer)
+        if config is not None:
+            return sid, config, mid, task
+
+
+def task_snapshot(args, *, cancel_task=False):
     try:
-        selectors = [(key, require_id(args[key])) for key in ("submission_id", "task_id", "context_id") if key in args]
-        if len(selectors) != 1:
-            raise Refusal("provide exactly one selector")
-        key, value = selectors[0]
-        column = {"submission_id": "sid", "task_id": "task", "context_id": "context"}[key]
         with closing(journal()) as db:
-            rows = db.execute(f"SELECT sid,peer,mid,task FROM submission WHERE {column}=? LIMIT 2", (value,)).fetchall()
-            if len(rows) != 1:
+            resolved = resolve_submission(db, args)
+            if resolved is None:
                 return json.dumps({"state": "unknown"})
-            sid, peer, mid, task = rows[0]
-            config = outbound().get(peer)
-            if config is None:
-                return json.dumps({"state": "unknown"})
-            if task:
-                result = rpc(config, "tasks/get", {"id": task, "includeArtifacts": True})
-            else:
-                matches = rpc(config, "tasks/list", {"messageId": mid, "includeArtifacts": True}).get("tasks", [])
+            sid, config, mid, task = resolved
+            if not task:
+                params = {"messageId": mid}
+                if not cancel_task:
+                    params["includeArtifacts"] = True
+                matches = rpc(config, "tasks/list", params).get("tasks", [])
                 if not matches:
-                    return json.dumps({"state": "pending", "submission_id": sid})
+                    return json.dumps({"state": "pending"} if cancel_task else
+                                      {"state": "pending", "submission_id": sid})
                 result = matches[0]
-                remember(db, sid, result)
+                recovered = remember(db, sid, result)
+                if cancel_task:
+                    task = recovered["task_id"]
+            if task:
+                if cancel_task:
+                    rpc(config, "tasks/cancel", {"id": task})
+                result = rpc(config, "tasks/get", {"id": task, "includeArtifacts": True})
             # Never echo arbitrary RPC fields or unredacted peer errors into the tool output.
             output = {k: result[k] for k in ("state", "received_at", "working_at", "completed_at", "elapsed_s") if k in result}
-            if isinstance(result.get("reply"), str):
-                output["reply"] = redact(result["reply"], [token(config["token_file"])])
+            for key in ("reason", "reply"):
+                if isinstance(result.get(key), str):
+                    output[key] = redact(result[key], [token(config["token_file"])])
             return json.dumps(output)
     except (Refusal, OSError, ValueError, KeyError, TypeError, sqlite3.Error, http.client.HTTPException):
         return json.dumps({"state": "unavailable"})
+
+
+def status(args, **kwargs):
+    return task_snapshot(args)
+
+
+def cancel(args, **kwargs):
+    return task_snapshot(args, cancel_task=True)
 
 
 def register(ctx):
@@ -120,7 +145,9 @@ def register(ctx):
         ("a2a_extended_dispatch", "Submit to a configured A2A peer without waiting for execution.",
          dispatch, ("peer", "message", "message_id"), ("peer", "message")),
         ("a2a_extended_status", "Read an async A2A task by exactly one local selector.",
-         status, ("submission_id", "task_id", "context_id"), ()),
+         status, SELECTORS, ()),
+        ("a2a_extended_cancel", "Cancel an async A2A task by exactly one local selector and read its state.",
+         cancel, SELECTORS, ()),
     ):
         ctx.register_tool(name=name, toolset=PLATFORM, handler=handler,
                           schema={"name": name, "description": desc, "parameters": {"type": "object",

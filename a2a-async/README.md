@@ -6,7 +6,11 @@ the [A2A protocol v1.0](https://a2a-protocol.org).
 
 - **`kind: platform`** — an mTLS JSON-RPC listener that admits tasks from trusted
   peers, records a durable receipt, and lets callers poll for results.
-- **Tools** — `a2a_extended_dispatch` and `a2a_extended_status`.
+- **Tools** — `a2a_extended_dispatch`, `a2a_extended_status`, and `a2a_extended_cancel`.
+
+Cancel prevents queued dispatch or cancels the running Hermes turn; it does not undo
+side effects already initiated. `platforms.a2a-async.extra.deadline_s` defaults to
+1800 seconds from receipt. Timeout is observation only and does not cancel running work.
 
 ## Security & disclosure
 

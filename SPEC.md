@@ -181,7 +181,8 @@ Methods are JSON-RPC 2.0 `POST /`. The agent card advertises
 `{task_id, context_id, received_at}`. Each new task gets an isolated, server-issued
 context; caller-supplied send contexts are refused. `tasks/get`, `tasks/cancel`, and
 terminal `tasks/subscribe` accept `id`. Subscribe returns a single JSON snapshot;
-poll nonterminal tasks instead. `tasks/list` is principal-scoped and filters by
+poll nonterminal tasks instead. `tasks/cancel` returns `{"cancel":"acknowledged"}`
+for an accepted cancellation and refuses terminal tasks. `tasks/list` is principal-scoped and filters by
 `contextId` and/or `messageId`. Use `includeArtifacts: true` to retrieve the reply
 and its single artifact. Lists page by nonnegative `offset` and return `nextOffset`
 when more records remain (up to 32 records, or one when including artifacts).
@@ -195,15 +196,17 @@ The streamed-final field is a defensive compatibility fallback, not a streaming 
 
 Timeout is an observation deadline, not a guarantee that a running side effect
 stopped. The execution slot remains occupied until processing completes. Canceling
-queued work prevents dispatch; running work is marked `CANCEL_REQUESTED` without
-interruption. A late reply cannot replace a recorded terminal state. Defaults:
+queued work prevents dispatch. Canceling running work cancels the Hermes session
+turn (or interrupts dispatch before acceptance) and settles it as `CANCELED`.
+Cancellation does not undo side effects already initiated. A late reply cannot replace a recorded terminal state. Defaults:
 64 KiB request bound, 2 s socket idle timeout, 16 HTTP workers, 16 queued and 4 active
-tasks, 120 s deadline from receipt, 64 terminal records and 2048 returned characters.
+tasks, 1800 s deadline from receipt (configurable via `deadline_s`), 64 terminal
+records and 2048 returned characters.
 
 Disconnects do not cancel work. A duplicate `(principal, messageId)` with unchanged
 payload returns the original receipt. The client journals identifiers and a digest
 before sending, retries one transport failure with the same `messageId`, and can
-recover the receipt using status by `submission_id`. Neither journal stores message
+recover the receipt using status or cancel by `submission_id`. Neither journal stores message
 or reply bodies. Use a new explicit ID for intentionally repeated text. Restart and
 eviction make prior task IDs unknown and end the server's idempotency guarantee;
 do not retry blindly across either boundary. Old receipts are not automatically replayed.

@@ -51,6 +51,7 @@ The process must also launch **without** `HERMES_YOLO_MODE` set.
 |-----|------|---------|----------|---------|
 | `host` | string | `127.0.0.1` | no | listener bind address |
 | `port` | int | `9443` | no | listener port |
+| `deadline_s` | positive int | `1800` | no | seconds from receipt before `TIMED_OUT` |
 | `public_url` | string | — | no | advertised origin in the agent card (opt) |
 | `ca` | path | — | server | CA bundle that signed the server + peer certs |
 | `cert` | path | — | server | server certificate (PEM) |
@@ -128,6 +129,18 @@ redirects.
 
 Exactly one of `submission_id` / `task_id` / `context_id` must be provided.
 
+### `a2a_extended_cancel`
+
+Same selectors as status: exactly one of `submission_id` / `task_id` / `context_id`.
+Cancels the resolved task and reads back its status. A submission whose receipt cannot yet
+be recovered returns `pending`.
+
+### Cancellation
+
+Queued tasks become `CANCELED` without dispatch. Running tasks have their Hermes session
+turn canceled. Cancellation does not undo side effects already initiated; a timeout is
+observation only and does not cancel running work.
+
 ---
 
 ## Server defaults (from `wire.py` / `adapter.py`)
@@ -139,6 +152,6 @@ Exactly one of `submission_id` / `task_id` / `context_id` must be provided.
 | HTTP workers | 16 |
 | Queued tasks | 16 |
 | Active tasks | 4 |
-| Deadline from receipt | 120 s |
+| Deadline from receipt | 1800 s (configurable via `deadline_s`) |
 | Terminal-record retention | 64 |
 | Max returned chars | 2048 |

@@ -36,6 +36,7 @@ platforms:
       # public_url when the behind-address differs from host/port.
       host: 127.0.0.1
       port: 9443
+      deadline_s: 1800              # seconds from receipt; timeout does not cancel work
       # public_url: https://gateway.example.internal:9443
 
       # Server identity + the CA that signed our server cert and the peers we admit.
