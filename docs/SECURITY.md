@@ -55,3 +55,10 @@ content.
 - Timeout is observation only: running work may still finish after `TIMED_OUT`.
 - The approval hook is defense-in-depth, not a replacement for the trusted-peer boundary.
 - Disconnects do not cancel admitted work.
+- A wake turn is a real agent turn. The peer's `reason` and `reply` are capped at 800 characters,
+  redacted for configured tokens, and labelled as untrusted data — but they are still peer-supplied
+  text reaching a model. Prompt injection cannot be redacted away: a compromised or hostile peer
+  can attempt to steer the woken turn, so keep `wake` at `notify` for peers you do not fully trust,
+  and treat `watch.max_wakes_per_hour` as a fan-out limit rather than an authorization control.
+- A wake is at-least-once within one retry, not exactly-once: a crash between claim and delivery
+  can repeat a wake. Duplicates are preferable to a silently lost completion.

@@ -139,6 +139,12 @@ defaults.
 
 ## 3. Restart the gateway
 
+Upgrading an existing install needs no configuration change: the watch settings are optional and
+default sensibly, and an existing `platforms.a2a-async.extra` block stays valid. Replace the plugin
+files, restart, and confirm both `✓ a2a-async connected` and a settled row in
+`~/.hermes/a2a-async.sqlite3` after the first dispatch. The `watch` table is created on first use
+and an existing journal is migrated in place.
+
 On headless systemd hosts, the gateway often runs as a dedicated user (for example, `hermes`).
 The profile home (`HERMES_HOME`, normally `~/.hermes` for that user) must be owned by the gateway
 user so the plugin can write its receipt journal and listener state files.

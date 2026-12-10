@@ -78,6 +78,29 @@ user. Remove only confirmed stale single-instance files, then restart the servic
   `get_ca_certs()` call in `tls()`). A **~13 s** connect reached the `getfqdn()` stage and is
   healthy.
 
+## Task settles but no wake arrives
+
+The settlement and the wake are separate records, so read both before editing code:
+
+```bash
+sqlite3 -readonly ~/.hermes/a2a-async.sqlite3 \
+  "SELECT substr(task,1,8), policy, settled, delivered, attempts FROM watch ORDER BY created DESC LIMIT 5;"
+```
+
+- `delivered=1` — the wake was admitted to the session. If no turn appeared, the session was busy
+  and the wake ran at the next turn boundary; check the transcript for `[a2a-wake]`.
+- `delivered=0` — claimed but not admitted. It is re-driven once after 60s; a second failure sets
+  `delivered=-1` and logs `A2A watcher gave up on a wake it could not deliver`.
+- `delivered=-1` — suppressed: no adapter owned the route, the wake seam was unavailable (older
+  Hermes without `gateway.wake`), a policy of `notify`/`none`, or the hourly per-session wake quota.
+- `settled` NULL with a rising `attempts` — the peer never reported a terminal state; the row
+  settles locally as `TIMED_OUT` at `deadline_s`.
+- No row at all — the calling session had no route when dispatch ran (`HERMES_SESSION_PLATFORM`
+  empty), `watch.enabled` is false, or `wake: none` was passed.
+
+A dispatch with `wait_s > 0` that already observed the terminal state settles in place and never
+wakes, which is correct: the result is in the tool response.
+
 ## Where to look
 
 - Startup log is **`~/.hermes/logs/gateway.log`** (`gateway.error.log` holds stderr; `gateway.info.log`
