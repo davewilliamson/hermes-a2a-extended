@@ -25,8 +25,11 @@ def client_journal(home):
             db.execute("CREATE TABLE IF NOT EXISTS submission (sid TEXT PRIMARY KEY, peer TEXT, mid TEXT, digest TEXT, "
                        "task TEXT, context TEXT, received TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS watch (sid TEXT PRIMARY KEY, peer TEXT, task TEXT, context TEXT, "
-                       "policy TEXT, target TEXT, created REAL, next_poll REAL, attempts INTEGER, settled TEXT)")
+                       "policy TEXT, target TEXT, created REAL, next_poll REAL, attempts INTEGER, settled TEXT, "
+                       "delivered INTEGER DEFAULT 0)")
             db.execute("CREATE TABLE IF NOT EXISTS wake_rate (session TEXT, admitted REAL)")
+            if "delivered" not in {column[1] for column in db.execute("PRAGMA table_info(watch)")}:
+                db.execute("ALTER TABLE watch ADD COLUMN delivered INTEGER DEFAULT 0")
         return db
     except BaseException:
         db.close()

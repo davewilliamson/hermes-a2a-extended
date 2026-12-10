@@ -103,15 +103,18 @@ The `(principal, messageId)` pair is the idempotency key.
 
 ### Outbound watch and wake
 
-Dispatch long-polls after admission and journals watches for unresolved, routed submissions.
-The adapter starts and stops a daemon scheduler with its listener. The scheduler ticks every
-second, polls via a capped mTLS I/O pool, and backs off from 2 to 15 seconds by default. Pending
-rows survive disconnect. A terminal claim and hourly wake reservation are written before
-scheduling delivery onto the gateway loop; the claim is not replayed after a restart.
+Dispatch journals the watch before its bounded wait, so a crash mid-wait still resumes, and an
+in-turn settlement closes the row instead of waking. The adapter starts and stops a daemon
+scheduler with its listener. The scheduler ticks every second, polls via a capped mTLS I/O pool,
+and backs off from 2 to 15 seconds by default. Pending rows survive disconnect. A terminal claim
+and hourly wake reservation are written before scheduling delivery onto the gateway loop.
 
-On the loop, the watcher builds a `SessionSource`, resolves its adapter, and calls Hermes core's
-optional wake primitive. A failed or missing seam preserves a settled-without-wake record. The
-`notify` policy does not use the seam or start a turn.
+On the loop, the watcher builds a `SessionSource`, resolves the adapter that owns that route, and
+calls Hermes core's optional wake primitive. It fails closed when no adapter owns the route; it
+never substitutes the A2A adapter. A settlement whose wake did not land is re-driven once after
+60 seconds and then suppressed, so a crash can duplicate a wake but not lose one. The `notify`
+policy does not use the seam or start a turn, and a turn started by a Hermes producer defaults to
+`notify` so wakes cannot chain on their own.
 - Restart and eviction invalidate the server's idempotency guarantee — do not retry blindly
   across those boundaries.
 

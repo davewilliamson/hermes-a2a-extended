@@ -237,16 +237,25 @@ admission does not replace the target or rearm a watch.
 
 The private client DB stores task and route metadata, not message or reply bodies. Pending
 rows resume on startup; the last 64 settlements are retained. An unknown task generates one
-peer-restart notice; an unresolved task past local `deadline_s` yields local `TIMED_OUT`.
-Neither condition cancels remote work. Wake contents come from the settlement poll and include
-at most 800 characters of redacted reply. `FAILED` and `TIMED_OUT` are diagnostic wakes.
+notice (undelivered task: peer restart, eviction, or a principal that cannot see it, so it is
+not evidence of a restart); an unresolved task past local `deadline_s` yields local
+`TIMED_OUT`. Neither condition cancels remote work. Wake contents come from the settlement
+poll and include at most 800 characters of redacted reply. `FAILED` and `TIMED_OUT` are
+diagnostic wakes. A watch is journalled before the bounded wait, so an in-flight dispatch
+that crashes mid-wait still has a durable row; a settlement observed inside the wait closes
+that row without a wake.
 
 Delivery uses `gateway.wake.deliver_wake`, an optional Hermes core import, not a public
 plugin API. Push surfaces can enqueue an internal turn without interrupting an admitted turn;
-non-push delivery is handled by core using the raw session ID. Missing or failed delivery and
-rate-limited wakes settle as `settled_no_wake`. The hourly per-session quota defaults to 6;
-use `wake: notify` for follow-ups to prevent loops. Settlement is committed before scheduling
-delivery, so a crash in that gap can miss a wake rather than duplicate it on restart.
+non-push delivery is handled by core using the raw session ID. Delivery fails closed: if no
+adapter owns the captured session route, the wake is suppressed rather than handed to the A2A
+adapter, whose send path would either settle an unrelated task or report success without
+reaching a human. Settlement is committed before delivery, and a settlement whose wake did
+not land is re-driven once after 60 seconds before it is suppressed — so the guarantee is
+at-least-once within one retry, not exactly-once. A turn started by a Hermes producer (cron,
+kanban, an earlier wake) defaults to `notify`; only a person's turn opts into another
+automatic turn. Suppressed settlements keep their terminal state and record `delivered=-1`;
+the hourly per-session quota defaults to 6.
 
 ### Verification
 

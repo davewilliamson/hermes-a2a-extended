@@ -145,7 +145,10 @@ Then restart that profile's gateway. Full steps, rollback, and client-only mode 
   snapshot with `waited_s`, even if the wait expires.
 
 `auto` can run a later turn in the originating session; `notify` records settlement without
-starting a turn; `none` disables the watch for that submission.
+starting a turn; `none` disables the watch for that submission. A turn that Hermes itself
+started (cron, kanban, an earlier wake) defaults to `notify`, so a wake cannot chain on its own —
+pass `wake` explicitly to override. A wake is suppressed when no adapter owns the captured
+session route, and a wake that fails is retried once before it is suppressed.
 
 ## Documentation
 

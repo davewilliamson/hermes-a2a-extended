@@ -14,7 +14,7 @@ from hermes_constants import get_hermes_home
 
 from .adapter import Adapter, PLATFORM, TERMINAL, approval_hook, require_id
 from .journal import client_journal
-from .watch import POLICIES, RPC_ERRORS, arm, capture_origin, settings
+from .watch import POLICIES, RPC_ERRORS, arm, automated_turn, capture_origin, settings, settled_in_turn
 from .wire import Refusal, redact, rpc, token
 
 
@@ -55,6 +55,10 @@ def dispatch(args, **kwargs):
         extra = extra_config()
         options = settings(extra)
         policy = args.get("wake", options["wake"])
+        if "wake" not in args and policy == "auto" and automated_turn():
+            # A producer-started turn (cron, kanban, an earlier wake) must not chain wakes by default:
+            # only a person's turn may opt into another automatic turn.
+            policy = "notify"
         if until not in ("change", "terminal") or policy not in POLICIES:
             raise Refusal("invalid wait or wake policy")
         target = capture_origin() if options["enabled"] and policy != "none" else None
@@ -93,6 +97,15 @@ def dispatch(args, **kwargs):
                 else:
                     return json.dumps(dict(outcome="pending", submission_id=sid))
             result: dict[str, Any] = dict(outcome="admitted", submission_id=sid, **receipt)
+            armed = False
+            if target and not task:
+                # Journal the watch BEFORE the bounded wait, so a crash mid-wait still has a durable
+                # row to resume; an in-turn settlement below closes it without a wake.
+                try:
+                    arm(db, sid, peer, receipt, policy, target, created, options)
+                    armed = True
+                except sqlite3.Error:
+                    LOG.warning("A2A watcher could not journal an admitted task")
             if seconds:
                 def fetch(timeout):
                     try:
@@ -105,11 +118,11 @@ def dispatch(args, **kwargs):
                 reason = snapshot.get("reason")
                 result.update(state=snapshot["state"], reason=redact(reason, credentials) if isinstance(reason, str) else None,
                               waited_s=snapshot["waited_s"])
-            if target and not task and result.get("state") not in TERMINAL:
+            if armed and result.get("state") in TERMINAL:
                 try:
-                    arm(db, sid, peer, receipt, policy, target, created, options)
+                    settled_in_turn(db, sid, result["state"])
                 except sqlite3.Error:
-                    LOG.warning("A2A watcher could not journal an admitted task")
+                    LOG.warning("A2A watcher could not settle an in-turn observation")
             return json.dumps(result)
     except Refusal:
         return json.dumps(dict(outcome="refused", submission_id=sid))
