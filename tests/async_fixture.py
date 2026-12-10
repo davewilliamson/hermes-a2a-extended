@@ -52,12 +52,14 @@ def config(tmp_path, second_peer=False, *, deadline_s=None):
 
 
 @asynccontextmanager
-async def running(tmp_path, monkeypatch, handler=None, extra_attrs=None, second_peer=False, *, deadline_s=None):
+async def running(tmp_path, monkeypatch, handler=None, extra_attrs=None, second_peer=False, *, deadline_s=None, watch=None):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.delenv("HERMES_YOLO_MODE", raising=False)
     policy = {"approvals": {"mode": "manual"}, "security": {"approval": {"transport": "builtin"}}}
     monkeypatch.setattr(adapter, "load_config_readonly", lambda: policy)
     extra, client = config(tmp_path, second_peer, deadline_s=deadline_s)
+    if watch is not None:
+        extra["watch"] = watch
     manager = PluginManager()
     manager._discovered = True
     monkeypatch.setattr("hermes_cli.plugins.get_plugin_manager", lambda: manager)

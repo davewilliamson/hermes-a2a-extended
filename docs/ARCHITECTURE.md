@@ -70,7 +70,8 @@ strips the token from any text that might be surfaced to the model or logs.
 | `__init__.py` | registers async dispatch, status, and cancel tools; loads `outbound` config |
 | `adapter.py` | platform life-cycle: `connect()` → `gate()` → `load_config_readonly()` → start server |
 | `wire.py` | the mTLS `HTTPServer`: JSON-RPC `tasks/send|get|list|cancel|subscribe` + peer auth + drain |
-| `journal.py` | SQLite receipt/idempotency journal |
+| `journal.py` | Private SQLite receipt, idempotency and watch journal |
+| `watch.py` | Durable watch scheduler, settlement and optional wake routing |
 
 ### Identity, in two layers
 
@@ -99,6 +100,18 @@ The `(principal, messageId)` pair is the idempotency key.
   with the same `messageId`, and can recover a lost receipt via `a2a_extended_status` using the
   local `submission_id`.
 - Neither journal stores message or reply bodies.
+
+### Outbound watch and wake
+
+Dispatch long-polls after admission and journals watches for unresolved, routed submissions.
+The adapter starts and stops a daemon scheduler with its listener. The scheduler ticks every
+second, polls via a capped mTLS I/O pool, and backs off from 2 to 15 seconds by default. Pending
+rows survive disconnect. A terminal claim and hourly wake reservation are written before
+scheduling delivery onto the gateway loop; the claim is not replayed after a restart.
+
+On the loop, the watcher builds a `SessionSource`, resolves its adapter, and calls Hermes core's
+optional wake primitive. A failed or missing seam preserves a settled-without-wake record. The
+`notify` policy does not use the seam or start a turn.
 - Restart and eviction invalidate the server's idempotency guarantee — do not retry blindly
   across those boundaries.
 

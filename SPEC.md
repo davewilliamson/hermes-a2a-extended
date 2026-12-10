@@ -221,6 +221,33 @@ replacement for the trusted-peer boundary. Redaction covers recognized bearer st
 and configured token values; it is not general data-loss prevention. Audit messages
 omit principals, addresses, IDs and content.
 
+### Same-turn settlement and durable watches
+
+After admission, dispatch polls `tasks/get` with artifacts about every 500 ms for `wait_s`
+(integer 0–120, default 15). `until: change` compares against the first observed state;
+`until: terminal` waits for settlement. A waited admission adds `state`, redacted `reason`
+(or null), and `waited_s`. Status accepts `wait_s` (integer 0–120, default 0) and returns
+its latest full snapshot with `waited_s` on a change, terminal state, or budget expiry.
+For either tool, `wait_s: 0` preserves the legacy response shape.
+
+A newly admitted task that did not settle during dispatch can be watched if its caller has a
+session route. `wake: auto` requests a later wake; `notify` stores settlement without a model
+turn; `none` writes no watch row. The default comes from `extra.watch.wake`. A repeated
+admission does not replace the target or rearm a watch.
+
+The private client DB stores task and route metadata, not message or reply bodies. Pending
+rows resume on startup; the last 64 settlements are retained. An unknown task generates one
+peer-restart notice; an unresolved task past local `deadline_s` yields local `TIMED_OUT`.
+Neither condition cancels remote work. Wake contents come from the settlement poll and include
+at most 800 characters of redacted reply. `FAILED` and `TIMED_OUT` are diagnostic wakes.
+
+Delivery uses `gateway.wake.deliver_wake`, an optional Hermes core import, not a public
+plugin API. Push surfaces can enqueue an internal turn without interrupting an admitted turn;
+non-push delivery is handled by core using the raw session ID. Missing or failed delivery and
+rate-limited wakes settle as `settled_no_wake`. The hourly per-session quota defaults to 6;
+use `wake: notify` for follow-ups to prevent loops. Settlement is committed before scheduling
+delivery, so a crash in that gap can miss a wake rather than duplicate it on restart.
+
 ### Verification
 
 Run the full test suite with Python 3.11 and Hermes source at

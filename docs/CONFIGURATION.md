@@ -52,6 +52,17 @@ The process must also launch **without** `HERMES_YOLO_MODE` set.
 | `host` | string | `127.0.0.1` | no | listener bind address |
 | `port` | int | `9443` | no | listener port |
 | `deadline_s` | positive int | `1800` | no | seconds from receipt before `TIMED_OUT` |
+| `watch.enabled` | bool | `true` | no | arm new watches and run the watcher |
+| `watch.first_interval_s` | finite positive number | `2` | no | initial polling delay |
+| `watch.max_interval_s` | finite positive number | `15` | no | maximum polling interval; at least the initial delay |
+| `watch.backoff` | finite number ≥ 1 | `1.5` | no | multiplier after each unsettled poll |
+| `watch.max_concurrent` | positive int | `4` | no | maximum concurrent watch requests |
+| `watch.max_wakes_per_hour` | positive int | `6` | no | per-session rolling wake-attempt limit |
+| `watch.wake` | enum | `auto` | no | default policy: `auto`, `notify`, or `none` |
+
+Place these keys in `platforms.a2a-async.extra.watch`. Invalid or unknown options refuse
+adapter startup. `watch.enabled: false` pauses background polling; `watch.wake: none`
+opts out of new watches by default without pausing existing watches.
 | `public_url` | string | — | no | advertised origin in the agent card (opt) |
 | `ca` | path | — | server | CA bundle that signed the server + peer certs |
 | `cert` | path | — | server | server certificate (PEM) |
@@ -124,10 +135,14 @@ redirects.
 | `peer` | yes | a key in `outbound` |
 | `message` | yes | the task text |
 | `message_id` | no | caller-chosen idempotency key (reuse to recover a lost receipt) |
+| `wait_s` | no | integer 0–120 (default `15`); `0` returns only the receipt |
+| `until` | no | `change` (default) or `terminal` |
+| `wake` | no | `auto` wakes the session, `notify` records settlement only, `none` does not watch |
 
 ### `a2a_extended_status`
 
-Exactly one of `submission_id` / `task_id` / `context_id` must be provided.
+Exactly one of `submission_id` / `task_id` / `context_id` must be provided. Optional `wait_s`
+(integer 0–120, default `0`) returns the latest full snapshot with `waited_s` when nonzero.
 
 ### `a2a_extended_cancel`
 

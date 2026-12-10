@@ -18,6 +18,21 @@ def private_db(path):
     return sqlite3.connect(path, timeout=0.25)
 
 
+def client_journal(home):
+    db = private_db(home / "a2a-async.sqlite3")
+    try:
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS submission (sid TEXT PRIMARY KEY, peer TEXT, mid TEXT, digest TEXT, "
+                       "task TEXT, context TEXT, received TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS watch (sid TEXT PRIMARY KEY, peer TEXT, task TEXT, context TEXT, "
+                       "policy TEXT, target TEXT, created REAL, next_poll REAL, attempts INTEGER, settled TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS wake_rate (session TEXT, admitted REAL)")
+        return db
+    except BaseException:
+        db.close()
+        raise
+
+
 def new_receipts(path):
     db = private_db(path)
     try:

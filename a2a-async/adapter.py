@@ -21,12 +21,12 @@ from hermes_constants import get_hermes_home, profile_name_for_home
 from tools.approval import resolve_gateway_approval
 
 from .journal import new_receipts
+from .watch import TERMINAL, Watcher, settings
 from .wire import EXTENSION, Refusal, Server, redact, token
 
 LOG = logging.getLogger(__name__)
 PLATFORM = "a2a-async"
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
-TERMINAL = frozenset({"COMPLETED", "FAILED", "CANCELED", "TIMED_OUT"})
 
 
 def now():
@@ -76,6 +76,7 @@ class Adapter(BasePlatformAdapter):
         self.server = self.thread = self.loop = None
         self.receipts = None
         self.sessions = owned_sessions
+        self.watcher = None
         self.rows = {}
         self.keys = {}
         self.active = set()
@@ -98,6 +99,7 @@ class Adapter(BasePlatformAdapter):
             if not 0 < deadline <= sys.float_info.max:
                 raise ValueError("deadline_s is out of range")
             self.deadline_s = deadline
+            self.watcher = Watcher(settings(config))
             server = Server((config.get("host", "127.0.0.1"), config.get("port", 9443)), self, config)
             self.receipts = new_receipts(self.home / "a2a-async-receipts.sqlite3")
         except Refusal as exc:
@@ -106,7 +108,7 @@ class Adapter(BasePlatformAdapter):
         except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
             if server is not None:
                 server.server_close()
-            LOG.warning("A2A async startup refused: invalid listener, deadline, TLS, peer configuration or receipt journal")
+            LOG.warning("A2A async startup refused: invalid listener, deadline, watch, TLS, peer configuration or receipt journal")
             return False
         self.rows.clear()
         self.keys.clear()
@@ -115,12 +117,15 @@ class Adapter(BasePlatformAdapter):
         self.open = True
         self.thread = threading.Thread(target=server.serve_forever, daemon=True, name="a2a-async-http")
         self.thread.start()
+        self.watcher.start(self)
         self.scope.copy().run(self._mark_connected)
         return True
 
     async def disconnect(self):
         self.open = False
         self.scope.copy().run(self._mark_disconnected)
+        if self.watcher is not None:
+            await asyncio.to_thread(self.watcher.stop)
         server, thread = self.server, self.thread
         if server is not None and thread is not None:
             await asyncio.to_thread(server.shutdown)

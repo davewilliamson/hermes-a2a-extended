@@ -134,6 +134,19 @@ Then restart that profile's gateway. Full steps, rollback, and client-only mode 
 
 ---
 
+### Async tool arguments
+
+- `a2a_extended_dispatch`: `peer`, `message`, optional `message_id`, `wait_s` (integer
+  0–120, default 15), `until` (`change` or `terminal`, default `change`), and `wake`
+  (`auto`, `notify`, or `none`, default `extra.watch.wake`). With `wait_s: 0`, the receipt
+  shape is unchanged. If dispatch observes a terminal result, it does not arm a watch.
+- `a2a_extended_status`: exactly one of `submission_id`, `task_id`, or `context_id`, plus
+  optional `wait_s` (integer 0–120, default 0). A nonzero wait returns the latest full
+  snapshot with `waited_s`, even if the wait expires.
+
+`auto` can run a later turn in the originating session; `notify` records settlement without
+starting a turn; `none` disables the watch for that submission.
+
 ## Documentation
 
 - [Installation](docs/INSTALL.md) — prerequisites, v1/v2 deployment, certificate generation,

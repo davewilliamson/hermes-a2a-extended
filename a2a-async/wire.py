@@ -253,12 +253,12 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(status, response)
 
 
-def rpc(config, method, params):
+def rpc(config, method, params, *, timeout=2):
     target = urlsplit(config["url"])
     if (target.scheme != "https" or not target.hostname or target.username is not None
             or target.query or target.fragment or target.path not in ("", "/")):
         raise ValueError("expected a configured https origin")
-    conn = http.client.HTTPSConnection(target.hostname, target.port or 443, timeout=2, context=tls(config))
+    conn = http.client.HTTPSConnection(target.hostname, target.port or 443, timeout=timeout, context=tls(config))
     try:
         bearer = token(config["token_file"])
         data = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
